@@ -5,6 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link href="/output.css" rel="stylesheet" />
+  <script src="/common.js"></script>
   <!--Tailwind CSS-->
   <script src="https://kit.fontawesome.com/c4ffb2ea08.js" crossorigin="anonymous"></script>
   <!--Muj font awesome-->
@@ -17,19 +18,19 @@
 
   <!-- Open Graph / Facebook -->
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://fishing.honza.space/home" />
+  <meta property="og:url" content="https://fishing.janxyxy.eu/home" />
   <meta property="og:title" content="Fishing Simulator" />
   <meta property="og:description"
     content="Compete on leaderboards, collect valuable loot, and discover new items and fish for your inventory." />
-  <meta property="og:image" content="https://fishing.honza.space/public/images/welcome_banner2.png" />
+  <meta property="og:image" content="https://fishing.janxyxy.eu/public/images/welcome_banner2.png" />
 
   <!-- Twitter -->
   <meta property="twitter:card" content="summary_large_image" />
-  <meta property="twitter:url" content="https://fishing.honza.space/home" />
+  <meta property="twitter:url" content="https://fishing.janxyxy.eu/home" />
   <meta property="twitter:title" content="Fishing Simulator" />
   <meta property="twitter:description"
     content="Compete on leaderboards, collect valuable loot, and discover new items and fish for your inventory." />
-  <meta property="twitter:image" content="https://fishing.honza.space/public/images/welcome_banner2.png" />
+  <meta property="twitter:image" content="https://fishing.janxyxy.eu/public/images/welcome_banner2.png" />
 
   <!-- Meta Tags Generated with https://metatags.io -->
 </head>
@@ -86,10 +87,6 @@
         <div>
           <div class="flex items-center justify-between">
             <label for="password" class="block text-sm font-medium leading-6 text-white">Password</label>
-            <div class="text-sm">
-              <a href="#" class="font-semibold text-indigo-600 hover:text-indigo-500" onclick="Forget()">Forget
-                password?</a>
-            </div>
           </div>
           <div class="mt-2 relative">
             <input id="password" name="password" type="password" autocomplete="current-password" required
@@ -124,11 +121,6 @@
     </div>
 
     <script>
-      function Forget() {
-        //TODO: Implement forget password
-
-      }
-
       function loginAsGuest() {
         fetch("/api/login", {
           method: "POST",
@@ -136,9 +128,11 @@
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ email: "guest", password: "guest" }),
-        }).then((response) => {
+        }).then(async (response) => {
           if (response.ok) {
             window.location.href = "./mainpage";
+          } else {
+            showError(await errorText(response));
           }
         });
       }
@@ -148,6 +142,11 @@
 
       const errordiv = document.getElementById("errordiv");
       const errormessage = document.getElementById("errormessage");
+
+      function showError(message) {
+        errordiv.classList.remove("invisible");
+        errormessage.textContent = message;
+      }
 
       toggleIcon.addEventListener("click", function () {
         if (passwordInput.type === "password") {
@@ -172,16 +171,11 @@
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ email, password }),
-        }).then((response) => {
-          //Tohle by hctelo predelat
-          if (response.status === 401) {
-            errordiv.classList.remove("invisible");
-            errormessage.innerHTML = "Wrong password";
-          } else if (response.status === 402) {
-            errordiv.classList.remove("invisible");
-            errormessage.innerHTML = "User doesn't exist";
-          } else if (response.ok) {
+        }).then(async (response) => {
+          if (response.ok) {
             window.location.href = "./mainpage";
+          } else {
+            showError(await errorText(response));
           }
         });
       }

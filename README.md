@@ -32,7 +32,7 @@ The fishing simulator is a web application that simulates fishing in Minecraft. 
 ## Deployment
 
 Web run on Nxinex web server. <br>
-You can access web [here](https://fishing.honza.space).
+You can access web [here](https://fishing.janxyxy.eu).
 
 ## Members
 
@@ -104,6 +104,7 @@ CREATE TABLE userItems  (
     user_id INT NOT NULL,
     item_id INT NOT NULL,
     quantity INT NOT NULL DEFAULT 0,
+    UNIQUE (user_id, item_id),
     FOREIGN KEY (user_id) REFERENCES users(id),
     FOREIGN KEY (item_id) REFERENCES items(id)
 );

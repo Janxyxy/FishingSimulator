@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!--Tailwind CSS-->
   <link href="/output.css" rel="stylesheet" />
+  <script src="/common.js"></script>
   <!--Muj font awesome-->
   <script src="https://kit.fontawesome.com/c4ffb2ea08.js" crossorigin="anonymous"></script>
   <title>Register</title>
@@ -17,19 +18,19 @@
 
   <!-- Open Graph / Facebook -->
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://fishing.honza.space/home" />
+  <meta property="og:url" content="https://fishing.janxyxy.eu/home" />
   <meta property="og:title" content="Fishing Simulator" />
   <meta property="og:description"
     content="Compete on leaderboards, collect valuable loot, and discover new items and fish for your inventory." />
-  <meta property="og:image" content="https://fishing.honza.space/public/images/welcome_banner2.png" />
+  <meta property="og:image" content="https://fishing.janxyxy.eu/public/images/welcome_banner2.png" />
 
   <!-- Twitter -->
   <meta property="twitter:card" content="summary_large_image" />
-  <meta property="twitter:url" content="https://fishing.honza.space/home" />
+  <meta property="twitter:url" content="https://fishing.janxyxy.eu/home" />
   <meta property="twitter:title" content="Fishing Simulator" />
   <meta property="twitter:description"
     content="Compete on leaderboards, collect valuable loot, and discover new items and fish for your inventory." />
-  <meta property="twitter:image" content="https://fishing.honza.space/public/images/welcome_banner2.png" />
+  <meta property="twitter:image" content="https://fishing.janxyxy.eu/public/images/welcome_banner2.png" />
 
   <!-- Meta Tags Generated with https://metatags.io -->
 </head>
@@ -243,25 +244,14 @@
           "Content-Type": "application/json",
         },
         body: JSON.stringify(data),
-      }).then((response) => {
+      }).then(async (response) => {
         if (response.ok) {
           //user created
           successPopup.classList.remove("invisible");
           playMusic();
-        } else if (response.status === 409) {
-          response.json().then((jsonResponse) => {
-            console.error("Chyba serveru 409:", jsonResponse.error);
-
-            //User already exists
-            errordiv.classList.remove("invisible");
-            errormessage.innerHTML = jsonResponse.error;
-          });
         } else {
-          console.error(
-            "Neznámá chyba při registraci uživatele s kódem:",
-            response.status
-          );
-          alert("Došlo k chybě");
+          errordiv.classList.remove("invisible");
+          errormessage.textContent = await errorText(response);
         }
       });
     }

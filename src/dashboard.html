@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Dashboard</title>
     <link href="/output.css" rel="stylesheet" />
+  <script src="/common.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
 
     <!--Tailwind CSS-->
@@ -21,19 +22,19 @@
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://fishing.honza.space/home" />
+    <meta property="og:url" content="https://fishing.janxyxy.eu/home" />
     <meta property="og:title" content="Fishing Simulator" />
     <meta property="og:description"
         content="Compete on leaderboards, collect valuable loot, and discover new items and fish for your inventory." />
-    <meta property="og:image" content="https://fishing.honza.space/public/images/welcome_banner2.png" />
+    <meta property="og:image" content="https://fishing.janxyxy.eu/public/images/welcome_banner2.png" />
 
     <!-- Twitter -->
     <meta property="twitter:card" content="summary_large_image" />
-    <meta property="twitter:url" content="https://fishing.honza.space/home" />
+    <meta property="twitter:url" content="https://fishing.janxyxy.eu/home" />
     <meta property="twitter:title" content="Fishing Simulator" />
     <meta property="twitter:description"
         content="Compete on leaderboards, collect valuable loot, and discover new items and fish for your inventory." />
-    <meta property="twitter:image" content="https://fishing.honza.space/public/images/welcome_banner2.png" />
+    <meta property="twitter:image" content="https://fishing.janxyxy.eu/public/images/welcome_banner2.png" />
 
     <!-- Meta Tags Generated with https://metatags.io -->
 </head>
@@ -182,11 +183,11 @@
                 }
 
                 function UpdateSettings() {
-                    var minTime = document.getElementById("min-range").value;
-                    var maxTime = document.getElementById("max-range").value;
+                    var minTime = parseFloat(document.getElementById("min-range").value);
+                    var maxTime = parseFloat(document.getElementById("max-range").value);
 
                     if (minTime >= maxTime) {
-                        alert("Minimal time cannot be higher than maximal time");
+                        alert("Minimal time must be lower than maximal time");
                         return;
                     }
                     fetch('/api/update-settings', {
@@ -267,7 +268,7 @@
                         .then(users => {
                             const userWithId = users.find(user => user.id === id);
                             const inventoryUser = document.getElementById('inventory-user');
-                            inventoryUser.innerHTML = `Inventory for ${userWithId.username}`;
+                            inventoryUser.textContent = `Inventory for ${userWithId.username}`;
                         });
                 }
 
@@ -310,10 +311,10 @@
                                             </div>
                                             <div>
                                                 <span class="text-sm font-medium truncate text-white">
-                                                    ${user.username} /
+                                                    ${escapeHtml(user.username)} /
                                                 </span>
                                                 <span class="text-sm truncate text-gray-400 transform hover:scale-110 duration-300">
-                                                    ${user.email}
+                                                    ${escapeHtml(user.email)}
                                                     <i class="fa-solid fa-envelope ml-1"></i>
                                                 </span>
                                             </div>

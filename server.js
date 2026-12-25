@@ -10,6 +10,7 @@ const path = require("path");
 env = require("dotenv").config();
 
 const app = express();
+app.set("trust proxy", 1); // nginx, needed for rate limits per visitor
 
 app.use(cors());
 
@@ -29,8 +30,8 @@ app.use(bodyParser.json());
 // Serve static files from the public directory
 app.use("/public", express.static(path.join(__dirname, "public")));
 
-// MySQL Connection
-const connection = mysql.createConnection({
+// MySQL connection pool, it replaces connections that MariaDB closes when idle
+const connection = mysql.createPool({
   host: process.env.DATABASE_HOST,
   user: process.env.DATABASE_USER,
   password: process.env.DATABASE_PASSWORD,
@@ -41,22 +42,27 @@ app.use(
   session({
     secret: process.env.SECRET_KEY,
     resave: false,
-    saveUninitialized: true,
+    saveUninitialized: false,
     cookie: { secure: false }, // Change to true if HTTPS is used
   })
 );
 
-connection.connect((err) => {
+connection.query("SELECT 1", (err) => {
   if (err) {
     console.error("Error connecting to MySQL: " + err.stack);
     return;
   }
-  console.log("Connected to MySQL as id " + connection.threadId);
+  console.log("Connected to MySQL");
+  createGuest();
 });
 
 //Define admin user
 
 // Routes
+
+function send401(res) {
+  res.status(401).sendFile(path.join(__dirname, "src", "401page.html"));
+}
 
 app.get("/", (req, res) => {
   res.redirect("/home");
@@ -77,17 +83,12 @@ app.get("/docs", (req, res) => {
   res.sendFile(path.join(__dirname, "src", "docs.html"));
 });
 app.get("/profile", (req, res) => {
-  if (!req.session || !req.session.userId) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    //res.status(401).send("Přístup zamítnut. Prosím přihlašte se.");
-    return;
-  }
-  res.sendFile(path.join(__dirname, "src", "profile.html"));
+  res.redirect("/mainpage");
 });
 
 app.get("/dashboard", (req, res) => {
   if (!req.session || !req.session.admin) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
+    send401(res);
     return;
   }
   //Admin only
@@ -97,7 +98,7 @@ app.get("/dashboard", (req, res) => {
 app.get("/mainpage", (req, res) => {
   //use/get?
   if (!req.session || !req.session.userId) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
+    send401(res);
     //res.status(401).send("Přístup zamítnut. Prosím přihlašte se.");
     return;
   }
@@ -106,14 +107,31 @@ app.get("/mainpage", (req, res) => {
 
 //API authentication
 
-app.post("/api/login", (req, res) => {
+const limitAttempts = (limit, minutes) =>
+  rateLimit({
+    windowMs: minutes * 60 * 1000,
+    limit,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many attempts, try again later" },
+  });
+
+const isText = (value) => typeof value === "string" && value !== "";
+
+app.post("/api/login", limitAttempts(20, 15), (req, res) => {
   const email = req.body.email;
   const password = req.body.password;
+
+  if (!isText(email) || !isText(password)) {
+    res.status(400).json({ error: "Fill in both fields" });
+    return;
+  }
 
   TryLogin(email, password, req, res);
 });
 
 app.get("/api/logout", (req, res) => {
+  casts.delete(req.sessionID);
   req.session.destroy((err) => {
     if (err) {
       return res.status(500).send("Chyba při odstraňování session");
@@ -122,19 +140,24 @@ app.get("/api/logout", (req, res) => {
   });
 });
 
-app.post("/api/register", (req, res) => {
+app.post("/api/register", limitAttempts(10, 60), (req, res) => {
   const username = req.body.username;
   const email = req.body.email;
   const password = req.body.password;
   const password2 = req.body.password2;
 
-  if (!username || !email || !password || !password2) {
-    res.status(400).send("Empty fields detected"); //400 Bad Request
+  if (![username, email, password, password2].every(isText)) {
+    res.status(400).json({ error: "All fields are required" }); //400 Bad Request
     return;
   }
 
   if (password !== password2) {
-    res.status(400).send("Passwords do not match"); //400 Bad Request
+    res.status(400).json({ error: "Passwords do not match" }); //400 Bad Request
+    return;
+  }
+
+  if (username.length > 60 || email.length > 60) {
+    res.status(400).json({ error: "Name and email can have 60 characters at most" });
     return;
   }
 
@@ -143,7 +166,7 @@ app.post("/api/register", (req, res) => {
 
 app.delete("/api/delete", (req, res) => {
   if (!req.session || !req.session.userId || req.session.username === "guest") {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
+    send401(res);
     return;
   }
   DeleteUser(req, res);
@@ -154,7 +177,7 @@ app.delete("/api/delete", (req, res) => {
 //Admin only
 app.get("/api/users", (req, res) => {
   if (!req.session || !req.session.username || !req.session.admin) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
+    send401(res);
     return;
   }
 
@@ -175,7 +198,7 @@ app.get("/api/users", (req, res) => {
 //Admin only
 app.get("/api/inventory/:userId", (req, res) => {
   if (!req.session || !req.session.username || !req.session.admin) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
+    send401(res);
     return;
   }
   const userId = req.params.userId;
@@ -198,7 +221,7 @@ app.get("/api/inventory/:userId", (req, res) => {
 
 app.get("/api/user", (req, res) => {
   if (!req.session || !req.session.username) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
+    send401(res);
     return;
   }
 
@@ -230,7 +253,7 @@ app.get("/api/user-check", (req, res) => {
 
 app.get("/api/inventory", (req, res) => {
   if (!req.session || !req.session.username) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
+    send401(res);
     return;
   }
   const selectQuery = "SELECT * FROM userItems WHERE user_id = ?";
@@ -260,8 +283,11 @@ app.get("/api/user-items", (req, res) => {
     ORDER BY ui.item_id;
   `;
   connection.query(query, (error, results) => {
-    if (error) throw error;
-    if (results.length === 0) {
+    if (error) {
+      res
+        .status(500)
+        .send("Error retrieving leaderboard from database: " + error.message);
+      return;
     }
     res.json(results);
   });
@@ -288,14 +314,14 @@ app.get("/api/items", (req, res) => {
 
 app.post("/api/update-settings", (req, res) => {
   if (!req.session || !req.session.admin) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
+    send401(res);
     return;
   }
 
-  const minTime = req.body.minTime;
-  const maxTime = req.body.maxTime;
+  const minTime = parseFloat(req.body.minTime);
+  const maxTime = parseFloat(req.body.maxTime);
 
-  if (!minTime || !maxTime) {
+  if (!(minTime >= 0) || !(maxTime >= 0)) {
     res.status(400).json({ message: "Invalid request" });
     return;
   }
@@ -354,8 +380,10 @@ function getRandomTime() {
         return;
       }
 
-      const minTime = results[0].min_time;
-      const maxTime = results[0].max_time;
+      const { min_time: minTime, max_time: maxTime } = results[0] || {
+        min_time: 3,
+        max_time: 5,
+      };
 
       // Generate random time between minTime and maxTime
       const randomTime =
@@ -366,81 +394,50 @@ function getRandomTime() {
   });
 }
 
-const apiLimiter = (req, res, next) => {
-  if (!req.session.randomTime || !req.session.startTime) {
-    return res.status(400).json({
-      message: "You must start fishing first.",
-    });
-  }
-
-  const windowMs = req.session.randomTime;
-  const startTime = req.session.startTime;
-  const currentTime = Date.now();
-
-  if (currentTime - startTime < windowMs) {
-    return res.status(429).json({
-      message:
-        "You have cast your line too quickly! Please wait a moment before fishing again.",
-    });
-  }
-
-  next();
-};
-
-// Apply rate limiter to /api/catch endpoint
-app.use("/api/catch", apiLimiter);
+// Lines in the water: session ID -> { startTime, randomTime }. Taking a cast out
+// of here is instant, so parallel requests can't catch twice with one cast.
+const casts = new Map();
 
 app.get("/api/catch", (req, res) => {
   if (!req.session || !req.session.username) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
+    send401(res);
     return;
   }
 
-  let catchAttempts = req.session.catchAttempts || 0;
-
-  if (catchAttempts % 15 === 0) {
-    //TODO pridat capchu
+  const cast = casts.get(req.sessionID);
+  if (!cast) {
+    res.status(400).json({ message: "You must start fishing first." });
+    return;
   }
 
-  catchAttempts++;
-  req.session.catchAttempts = catchAttempts;
+  if (Date.now() - cast.startTime < cast.randomTime) {
+    res.status(429).json({
+      message:
+        "You have cast your line too quickly! Please wait a moment before fishing again.",
+    });
+    return;
+  }
+
+  casts.delete(req.sessionID);
 
   const selectQuery = "SELECT * FROM items";
   connection.query(selectQuery, (error, results, fields) => {
-    if (error) {
-      res
-        .status(500)
-        .send("Error retrieving fish data from database: " + error.message);
-      return;
-    }
-
-    const selectedItem = selectItemByDropRate(results);
+    const selectedItem = error ? null : selectItemByDropRate(results);
 
     if (!selectedItem) {
-      res
-        .status(500)
-        .send("Error selecting item based on drop rate: No item selected");
+      casts.set(req.sessionID, cast);
+      res.status(500).json({ message: "Error selecting an item, try again" });
       return;
     }
 
-    // Get user id from session (assuming you store it in session)
-    const userId = req.session.userId;
-
     // Insert or update the selected item in the userItems table
-    insertOrUpdateUserItem(userId, selectedItem.id, 1, (err) => {
+    addUserItem(req.session.userId, selectedItem.id, 1, (err) => {
       if (err) {
-        res
-          .status(500)
-          .send(
-            "Error inserting or updating item in userItems table: " +
-              err.message
-          );
+        console.error("Error saving caught item: " + err.message);
+        casts.set(req.sessionID, cast);
+        res.status(500).json({ message: "Error saving your catch, try again" });
         return;
       }
-
-      // Reset the session values to enforce the need to call /api/start-fishing again
-      delete req.session.randomTime;
-      delete req.session.startTime;
 
       res.json(selectedItem);
     });
@@ -449,40 +446,46 @@ app.get("/api/catch", (req, res) => {
 
 app.get("/api/start-fishing", async (req, res) => {
   if (!req.session || !req.session.username) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
+    send401(res);
     return;
   }
-  if (req.session.randomTime) {
-    return res.status(400).json({
-      message:
-        "You are already fishing. Please wait until you catch something.",
-    });
+  // Already fishing, for example after a page reload: return the remaining time
+  const cast = casts.get(req.sessionID);
+  if (cast) {
+    const remaining = cast.startTime + cast.randomTime - Date.now();
+    res.json({ randomTime: Math.max(0, remaining) });
+    return;
   }
-  const randomTime = await getRandomTime();
-  console.log("Random time:", randomTime);
-  req.session.randomTime = randomTime;
-  req.session.startTime = Date.now();
-  res.json({ randomTime });
+
+  try {
+    const randomTime = await getRandomTime();
+    casts.set(req.sessionID, { startTime: Date.now(), randomTime });
+    res.json({ randomTime });
+  } catch (error) {
+    res.status(500).json({ message: "Internal server error" });
+  }
 });
 
-function insertOrUpdateUserItem(userId, itemId, quantity, callback) {
-  const checkQuery =
-    "SELECT * FROM userItems WHERE user_id = ? AND item_id = ?";
-  connection.query(checkQuery, [userId, itemId], (err, results) => {
-    if (err) {
+function addUserItem(userId, itemId, quantity, callback) {
+  const updateQuery =
+    "UPDATE userItems SET quantity = quantity + ? WHERE user_id = ? AND item_id = ?";
+  const update = (done) =>
+    connection.query(updateQuery, [quantity, userId, itemId], done);
+
+  update((err, result) => {
+    if (err || result.affectedRows > 0) {
       return callback(err);
     }
-    if (results.length > 0) {
-      // Item exists, update the quantity
-      const updateQuery =
-        "UPDATE userItems SET quantity = quantity + ? WHERE user_id = ? AND item_id = ?";
-      connection.query(updateQuery, [quantity, userId, itemId], callback);
-    } else {
-      // Item does not exist, insert a new row
-      const insertQuery =
-        "INSERT INTO userItems (user_id, item_id, quantity) VALUES (?, ?, ?)";
-      connection.query(insertQuery, [userId, itemId, quantity], callback);
-    }
+    // Item does not exist, insert a new row
+    const insertQuery =
+      "INSERT INTO userItems (user_id, item_id, quantity) VALUES (?, ?, ?)";
+    connection.query(insertQuery, [userId, itemId, quantity], (insertErr) => {
+      // Someone else on the same account just added it
+      if (insertErr && insertErr.code === "ER_DUP_ENTRY") {
+        return update(callback);
+      }
+      callback(insertErr);
+    });
   });
 }
 
@@ -524,21 +527,22 @@ function TryLogin(email, password, req, res) {
   const selectQuery = "SELECT * FROM users WHERE email = ? || username = ?";
   connection.query(selectQuery, [email, email], (error, results, fields) => {
     if (error) {
-      res.status(500).send("Chyba databáze při přihlášení: " + error.message);
+      console.error("Login failed: " + error.message);
+      res.status(500).json({ error: "Database error, try again later" });
       return;
     }
     if (results.length === 0) {
-      res.status(402).send("User not found");
+      res.status(401).json({ error: "User doesn't exist" });
       return;
     }
     const user = results[0];
     bcrypt.compare(password, user.password_hash, (err, isMatch) => {
       if (err) {
-        "Error password: " + err.message;
+        res.status(500).json({ error: "Something went wrong, try again" });
         return;
       }
       if (!isMatch) {
-        res.status(401).send("Wrong password");
+        res.status(401).json({ error: "Wrong password" });
         return;
       }
       // Set user session details
@@ -556,7 +560,8 @@ function TryMakeUser(username, email, password, res) {
     [username, email],
     (error, results, fields) => {
       if (error) {
-        res.status(500).send("Chyba databáze: " + error.message);
+        console.error("Registration failed: " + error.message);
+        res.status(500).json({ error: "Database error, try again later" });
         return;
       }
       if (results.length > 0) {
@@ -583,7 +588,7 @@ function CreateUser(username, email, password, res) {
   const saltRounds = 10;
   bcrypt.hash(password, saltRounds, (err, hash) => {
     if (err) {
-      res.status(500).send("Chyba při šifrování hesla: " + err.message);
+      res.status(500).json({ error: "Something went wrong, try again" });
       console.log("Chyba při šifrování hesla: " + err.message);
       return;
     }
@@ -593,13 +598,13 @@ function CreateUser(username, email, password, res) {
       insertQuery,
       [username, email, hash],
       (error, results, fields) => {
+        if (error && error.code === "ER_DUP_ENTRY") {
+          res.status(409).json({ error: "Username or email already exists" });
+          return;
+        }
         if (error) {
-          res
-            .status(500)
-            .send("Chyba databáze při vytváření uživatele: " + error.message);
-          console.log(
-            "Chyba databáze při vytváření uživatele: " + error.message
-          );
+          console.error("Creating user failed: " + error.message);
+          res.status(500).json({ error: "Database error, try again later" });
           return;
         }
         res.status(201).send("User created successfully");
@@ -630,50 +635,56 @@ function DeleteUser(req, res) {
     }
 
     console.log("User items deleted successfully");
-  });
 
-  const deleteQuery = "DELETE FROM users WHERE id = ?";
+    const deleteQuery = "DELETE FROM users WHERE id = ?";
 
-  connection.query(deleteQuery, [userId], (error, results, fields) => {
-    if (error) {
-      res
-        .status(500)
-        .send("Database error while deleting user: " + error.message);
-      console.log("Database error while deleting user: " + error.message);
-      return;
-    }
-
-    if (results.affectedRows === 0) {
-      res.status(404).send("User not found");
-      console.log("User not found id: " + userId);
-      return;
-    }
-
-    resetAutoIncrement();
-
-    req.session.destroy((err) => {
-      if (err) {
-        return res.status(500).send("Chyba při odstraňování session");
+    connection.query(deleteQuery, [userId], (error, results, fields) => {
+      if (error) {
+        res
+          .status(500)
+          .send("Database error while deleting user: " + error.message);
+        console.log("Database error while deleting user: " + error.message);
+        return;
       }
-      res.sendStatus(200);
+
+      if (results.affectedRows === 0) {
+        res.status(404).send("User not found");
+        console.log("User not found id: " + userId);
+        return;
+      }
+
+      casts.delete(req.sessionID);
+      req.session.destroy((err) => {
+        if (err) {
+          return res.status(500).send("Chyba při odstraňování session");
+        }
+        res.sendStatus(200);
+      });
+
+      console.log("User deleted successfully");
     });
-
-    console.log("User deleted successfully");
   });
 }
 
-function resetAutoIncrement() {
-  const resetQuery = "ALTER TABLE users AUTO_INCREMENT = 1";
-  connection.query(resetQuery, (error, results, fields) => {
-    if (error) {
-      console.error("Error resetting auto increment: " + error.message);
-      return;
-    }
-    console.log("Auto increment reset successfully");
+// "Play as guest" logs in as guest / guest, so that account has to exist
+function createGuest() {
+  const insertQuery = `INSERT INTO users (username, email, password_hash)
+    SELECT 'guest', 'guest@guest.invalid', ? FROM DUAL
+    WHERE NOT EXISTS (SELECT 1 FROM users WHERE username = 'guest')`;
+  connection.query(insertQuery, [bcrypt.hashSync("guest", 10)], (error) => {
+    if (error) console.error("Error creating guest: " + error.message);
   });
 }
 
-resetAutoIncrement();
+// Errors, such as invalid JSON in a request
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status || 500;
+  if (status >= 500) console.error(err);
+  res.status(status).json({
+    error: status >= 500 ? "Something went wrong, try again" : "Invalid request",
+  });
+});
 
 // Start server
 app.listen(port, () => {

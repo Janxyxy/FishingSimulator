@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fishing simulator</title>
   <link href="/output.css" rel="stylesheet" />
+  <script src="/common.js"></script>
   <!--Tailwind CSS-->
   <script src="https://kit.fontawesome.com/c4ffb2ea08.js" crossorigin="anonymous"></script>
   <!--Muj font awesome-->
@@ -17,19 +18,19 @@
 
   <!-- Open Graph / Facebook -->
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://fishing.honza.space/home" />
+  <meta property="og:url" content="https://fishing.janxyxy.eu/home" />
   <meta property="og:title" content="Fishing Simulator" />
   <meta property="og:description"
     content="Compete on leaderboards, collect valuable loot, and discover new items and fish for your inventory." />
-  <meta property="og:image" content="https://fishing.honza.space/public/images/welcome_banner2.png" />
+  <meta property="og:image" content="https://fishing.janxyxy.eu/public/images/welcome_banner2.png" />
 
   <!-- Twitter -->
   <meta property="twitter:card" content="summary_large_image" />
-  <meta property="twitter:url" content="https://fishing.honza.space/home" />
+  <meta property="twitter:url" content="https://fishing.janxyxy.eu/home" />
   <meta property="twitter:title" content="Fishing Simulator" />
   <meta property="twitter:description"
     content="Compete on leaderboards, collect valuable loot, and discover new items and fish for your inventory." />
-  <meta property="twitter:image" content="https://fishing.honza.space/public/images/welcome_banner2.png" />
+  <meta property="twitter:image" content="https://fishing.janxyxy.eu/public/images/welcome_banner2.png" />
 
   <!-- Meta Tags Generated with https://metatags.io -->
   <style>
@@ -271,6 +272,22 @@
 
     document.getElementById('fishingWaitButton').style.display = 'none';
 
+    // Goes to login when the session is gone, otherwise passes the data on
+    async function checkResponse(response) {
+      if (response.status === 401) {
+        window.location.href = "/login";
+      }
+      if (!response.ok) {
+        throw new Error(await errorText(response));
+      }
+      return response.json();
+    }
+
+    function showStartButton() {
+      document.getElementById('catchFishButton').style.display = 'none';
+      document.getElementById('startFishingButton').style.display = 'block';
+    }
+
     function startFishing() {
       fetch("/api/start-fishing", {
         method: "GET",
@@ -278,7 +295,7 @@
           "Content-Type": "application/json",
         },
       })
-        .then((response) => response.json())
+        .then(checkResponse)
         .then((data) => {
           const randomTime = data.randomTime;
 
@@ -306,21 +323,16 @@
           "Content-Type": "application/json",
         },
       })
-        .then((response) => {
-          if (!response.ok) {
-            return response.text().then((text) => { throw new Error(text) });
-          }
-          return response.json();
-        })
+        .then(checkResponse)
         .then((data) => {
           updateInventory();
           updateProfile();
           showPopup(data);
-          document.getElementById('catchFishButton').style.display = 'none';
-          document.getElementById('startFishingButton').style.display = 'block';
+          showStartButton();
         })
         .catch((error) => {
           console.error('Error:', error.message);
+          showStartButton();
         });
     }
 
@@ -343,13 +355,11 @@
         lootImage.alt = item.name;
         lootText.textContent = `You caught a ${item.name}!`;
 
+        lootBg.classList.remove('bg-animated', 'bg-animatedspecial');
         if (item.name.toLowerCase().includes('enchanted')) {
           lootBg.classList.add('bg-animated');
         } else if (item.name.toLowerCase().includes('axolotl')) {
           lootBg.classList.add('bg-animatedspecial');
-        }
-        else {
-          lootBg.classList.remove('bg-animated');
         }
         lootDiv.classList.add('bg-animatednormal');
         lootDiv.classList.remove('invisible');
@@ -392,10 +402,10 @@
                     </div>
                     <div>
                         <span class="text-sm font-medium truncate text-white transform hover:text-base duration-300">
-                            ${user.username}
+                            ${escapeHtml(user.username)}
                         </span>
                         <span class="text-sm truncate text-gray-400">
-                            ${user.email}
+                            ${escapeHtml(user.email)}
                             <i class="fa-solid fa-envelope ml-1"></i>
                         </span>
                     </div>
