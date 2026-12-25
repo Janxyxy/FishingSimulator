@@ -1,175 +1,70 @@
 # Fishing Simulator
-<img src="/public/images/welcome_banner2.png" height="300"><img src="/public/images/FishingShowcase2.png" height="300"><img src="/public/images/FishingShowcase1.png" height="300">
 
+<img src="/public/images/welcome_banner2.png" height="300">
 
+A web game based on fishing in Minecraft: [fishing.janxyxy.eu](https://fishing.janxyxy.eu)
 
-## Table of Contents
+- Cast your line, wait for a bite and reel in before the fish gets away
+- Sell your catch for coins
+- Buy Luck of the Sea (more treasure, less junk) and Lure (shorter wait)
+- Find all 23 items and climb the leaderboard
+- Play as a guest and sign up later without losing anything
 
-- [Introduction](#introduction)
-- [Technologies Used](#technologies-used)
-- [Deployment](#deployment)
-- [Members](#members)
-- [Setup](#setup)
-- [Database](#database)
-  - [Schema](#schema)
-  - [Items](#items)
-- [ENV Variables](#env-variables)
-- [Admin dashboard](#admin-dashboard)
-
-## Introduction
-
-The fishing simulator is a web application that simulates fishing in Minecraft. The user can fish and get items such as fish, junk, and treasure. The user can also sell the items and buy new items. The user can also enchant the items to increase the chance of getting treasure items.
-
-## Technologies Used
-
-- Node.js
-- Express.js
-- JavaScript :)
-- Tailwind CSS
-- Docker
-- MariaDB
-
-## Deployment
-
-Web run on Nxinex web server. <br>
-You can access web [here](https://fishing.honza.space).
+Built with Node.js, Express, MariaDB and plain HTML, CSS and JavaScript. There is no build step.
 
 ## Members
 
 - Janxyxy (frontend + backend)
 - Jirka (design of frontend + helping with backend)
 
-? some commits from Jirka are from Janxyxy accout :)
-
 ## Setup
 
-Install Node.js and npm from [here](https://nodejs.org/en).
+Copy `.env.example` to `.env` and fill in the two empty values.
 
-Setup and stars database.
-[Database](#database)
+With Docker:
 
-Install all dependencies:
+```
+docker compose up --build
+```
+
+Without Docker, with Node.js 24 and your own MariaDB:
 
 ```
 npm install
-```
-
-Start tailwind watch:
-
-```
 npm run dev
 ```
 
-Start the server:
+Both run on http://localhost:3000. The app creates the tables and items on the first start, and adds whatever is missing to an older database.
+
+## Tests
 
 ```
-npm run start
+npm test
 ```
 
-## Database
+The API tests need an empty database whose name ends in `_test`. Without one they are skipped.
 
-[Databáze](http://localhost/phpmyadmin/index.php?route=/database/structure&db=fishing_simulator) -
-fishing_simulator
+```
+DATABASE=fishing_test DATABASE_HOST=127.0.0.1 DATABASE_USER=... DATABASE_PASSWORD=... npm test
+```
 
-- users
-- items
-- userItems
+## Code
 
-### Schema
+| Path | What's there |
+|---|---|
+| `server.js` | Pages and API |
+| `lib/game.js` | Items, prices, chances and enchantments |
+| `lib/db.js` | Connection pool and schema |
+| `lib/session-store.js` | Sessions in the database |
+| `views/` | Page contents, wrapped in `layout.html` |
+| `public/` | CSS, browser JavaScript, images and sounds |
+
+## Admin
+
+Admins can set the bite times and look at users and their inventories at `/dashboard`. To make someone an admin:
 
 ```sql
-CREATE TABLE users (
-    id  INT AUTO_INCREMENT PRIMARY KEY ,
-    username VARCHAR(60) NOT NULL,
-    email VARCHAR(60) UNIQUE NOT NULL,
-    password_hash VARCHAR(255) NOT NULL,
-    creation_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    last_update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    admin BOOL NOT NULL DEFAULT FALSE
-);
+UPDATE users SET admin = 1 WHERE username = 'name';
 ```
 
-```sql
-CREATE TABLE items (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(25) NOT NULL,
-    category VARCHAR(25) NOT NULL,
-    unenchanted_chance FLOAT NOT NULL
-);
-```
-
-```sql
-CREATE TABLE userItems  (
-    user_item_id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    item_id INT NOT NULL,
-    quantity INT NOT NULL DEFAULT 0,
-    FOREIGN KEY (user_id) REFERENCES users(id),
-    FOREIGN KEY (item_id) REFERENCES items(id)
-);
-```
-
-```sql
-CREATE TABLE timeSettings (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    min_time FLOAT NOT NULL,
-    max_time FLOAT NOT NULL
-);
-```
-
-### Items
-
-add items to the items table
-
-```sql
--- Inserting fish items
-INSERT INTO items (name, category, unenchanted_chance) VALUES
-('Raw Cod', 'Fish', 51.0),
-('Raw Salmon', 'Fish', 21.3),
-('Pufferfish', 'Fish', 11.1),
-('Tropical Fish', 'Fish', 1.7);
-
--- Inserting junk items
-INSERT INTO items (name, category, unenchanted_chance) VALUES
-('Lily Pad', 'Junk', 1.7),
-('Bone', 'Junk', 1.0),
-('Bowl', 'Junk', 1.0),
-('Leather', 'Junk', 1.0),
-('Leather Boots', 'Junk', 1.0),
-('Rotten Flesh', 'Junk', 1.0),
-('Tripwire Hook', 'Junk', 1.0),
-('Water Bottle', 'Junk', 1.0),
-('Stick', 'Junk', 0.5),
-('String', 'Junk', 0.5),
-('Fishing Rod', 'Junk', 0.2),
-('10x Ink Sac', 'Junk', 0.1);
-
--- Inserting treasure items
-INSERT INTO items (name, category, unenchanted_chance) VALUES
-('Enchanted Bow', 'Treasure', 0.8),
-('Enchanted Book', 'Treasure', 0.8),
-('Enchanted Fishing Rod', 'Treasure', 0.8),
-('Name Tag', 'Treasure', 0.8),
-('Nautilus Shell', 'Treasure', 0.8),
-('Saddle', 'Treasure', 0.8);
-```
-
--- Axolotl special item
-INSERT INTO items (name, category, unenchanted_chance) VALUES
-('Axolotl', 'Fish', 0.05),
-
-## ENV Variables
-
-Variables in .env file:<br>
-
-DATABASE = fishing_simulator
-<br>DATABASE_HOST = localhost
-<br>DATABASE_USER = root
-<br>DATABASE_PASSWORD =
-
-SECRET_KEY = my_secure_random_key_12345
-
-## Admin dashboard
-
-Dashboard is available only for admin users.
-[Dashboard localhost](http://localhost:3000/dashboard)
+Guests who haven't played for 30 days are deleted automatically.
