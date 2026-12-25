@@ -1,6 +1,6 @@
 # Fishing Simulator
 
-<img src="/public/images/welcome_banner2.png" height="300">
+<img src="/public/images/banner.jpg" height="300">
 
 A web game based on fishing in Minecraft: [fishing.janxyxy.eu](https://fishing.janxyxy.eu)
 
@@ -58,6 +58,7 @@ DATABASE=fishing_test DATABASE_HOST=127.0.0.1 DATABASE_USER=... DATABASE_PASSWOR
 | `lib/session-store.js` | Sessions in the database |
 | `views/` | Page contents, wrapped in `layout.html` |
 | `public/` | CSS, browser JavaScript, images and sounds |
+| `tools/render-scenes.js` | Voxel ray tracer that renders the lake scenes, banner, 401 picture, bobber and icon |
 
 ## Admin
 

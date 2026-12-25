@@ -137,7 +137,7 @@ th { color: var(--muted); font-size: 14px; font-weight: 600; }
 
 /* Home */
 .intro { display: grid; gap: 24px; align-items: center; }
-.message { max-width: 420px; margin: 24px auto; }
+.message { max-width: 560px; margin: 24px auto; }
 .message .picture { margin-bottom: 16px; }
 
 /* Game */
@@ -145,19 +145,21 @@ th { color: var(--muted); font-size: 14px; font-weight: 600; }
 .game { display: grid; gap: 28px; margin-bottom: 32px; }
 .game section { margin: 0; }
 
-.scene { position: relative; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 6px; background: #2a7fb0 url("/public/images/lake-day.webp") center / cover; }
+.scene { position: relative; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 6px; background: #2a7fb0 url("/public/images/lake-day.webp") center / cover; container-type: inline-size; }
 .scene[data-time="evening"] { background-image: url("/public/images/lake-evening.webp"); }
 .scene[data-time="night"] { background-image: url("/public/images/lake-night.webp"); }
 
-.bobber { position: absolute; left: 63%; top: 74%; width: 18px; height: 24px; background: linear-gradient(#d33a2c 50%, #fff 50%); border: 2px solid #1b2529; display: none; }
+/* tools/render-scenes.js prints where the rod tip and bobber are in the pictures */
+.scene::before { content: ""; position: absolute; left: 64.1%; top: 19.3%; width: 1px; height: 61%; background: #eef3f5; display: none; }
+.scene[data-state="waiting"]::before, .scene[data-state="bite"]::before { display: block; }
+.bobber { position: absolute; left: 64.1%; top: 77.5%; width: max(18px, 4cqw); aspect-ratio: 1; margin-left: calc(max(18px, 4cqw) / -2); background: url("/public/images/bobber.png") center / contain; display: none; }
 .scene[data-state="waiting"] .bobber { display: block; animation: float 1.6s ease-in-out infinite; }
 .scene[data-state="bite"] .bobber { display: block; animation: dip 0.25s steps(2) infinite; }
 .scene[data-state="bite"]::after {
   content: "Bite!";
   position: absolute;
-  left: 63%;
-  top: 56%;
-  transform: translateX(-35%);
+  left: 67%;
+  top: 60%;
   padding: 2px 12px;
   border-radius: 4px;
   background: #fff;
@@ -166,10 +168,10 @@ th { color: var(--muted); font-size: 14px; font-weight: 600; }
   font-size: 20px;
 }
 @keyframes float { 50% { transform: translateY(5px); } }
-@keyframes dip { to { transform: translateY(16px); } }
+@keyframes dip { to { transform: translateY(9px); } }
 @media (prefers-reduced-motion: reduce) {
   .bobber { animation: none !important; }
-  .scene[data-state="bite"] .bobber { transform: translateY(14px); }
+  .scene[data-state="bite"] .bobber { transform: translateY(8px); }
 }
 
 .catch { position: absolute; inset: auto 12px 12px; display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 6px; background: var(--surface); }
