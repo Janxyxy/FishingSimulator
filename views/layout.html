@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{title}}</title>
+  <meta name="description" content="Fish, fill your collection and climb the leaderboard.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://fishing.janxyxy.eu/home">
+  <meta property="og:title" content="Fishing Simulator">
+  <meta property="og:description" content="Fish, fill your collection and climb the leaderboard.">
+  <meta property="og:image" content="https://fishing.janxyxy.eu/public/images/welcome_banner2.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/public/images/icon.png">
+  <link rel="stylesheet" href="/public/style.css?v={{version}}">
+  <script src="/public/js/common.js?v={{version}}" defer></script>
+  {{script}}
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/home"><img src="/public/images/icon.png" alt="" width="30" height="32">Fishing Simulator</a>
+      <nav aria-label="Main">
+        {{nav}}
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+{{body}}
+  </main>
+  <footer class="wrap">
+    Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+  </footer>
+</body>
+</html>

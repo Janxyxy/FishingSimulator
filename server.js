@@ -1,681 +1,527 @@
-const express = require("express");
-const bodyParser = require("body-parser");
-const mysql = require("mysql");
-const bcrypt = require("bcryptjs");
-const rateLimit = require("express-rate-limit");
-const cors = require("cors");
-const session = require("express-session");
-const path = require("path");
+require("dotenv").config();
 
-env = require("dotenv").config();
+const path = require("path");
+const crypto = require("crypto");
+const express = require("express");
+const session = require("express-session");
+const { rateLimit } = require("express-rate-limit");
+const bcrypt = require("bcryptjs");
+
+const { pool, query, transaction, migrate, waitForDatabase } = require("./lib/db");
+const DatabaseStore = require("./lib/session-store");
+const { sendPage } = require("./lib/pages");
+const game = require("./lib/game");
+
+const PORT = process.env.PORT || 3000;
+const MINUTE = 60 * 1000;
+const DAY = 24 * 60 * MINUTE;
+const GUEST_LIFETIME_DAYS = 30;
+
+if (!process.env.SECRET_KEY) {
+  console.error("SECRET_KEY is not set");
+  process.exit(1);
+}
 
 const app = express();
+const sessions = new DatabaseStore();
 
-app.use(cors());
+app.disable("x-powered-by");
+app.set("trust proxy", 1); // nginx
 
-const port = 3000;
-
-// Middleware
-
-// Parse URL-encoded bodies (as sent by HTML forms)
-app.use(bodyParser.urlencoded({ extended: true }));
-
-// Middleware to ensure that only logged-in users can access the main page
-app.use(express.static("public", { redirect: false }));
-
-// Parse JSON bodies (as sent by API clients)
-app.use(bodyParser.json());
-
-// Serve static files from the public directory
-app.use("/public", express.static(path.join(__dirname, "public")));
-
-// MySQL Connection
-const connection = mysql.createConnection({
-  host: process.env.DATABASE_HOST,
-  user: process.env.DATABASE_USER,
-  password: process.env.DATABASE_PASSWORD,
-  database: process.env.DATABASE,
+app.use((req, res, next) => {
+  res.set({
+    "Content-Security-Policy":
+      "default-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+  });
+  next();
 });
+
+app.use("/public", express.static(path.join(__dirname, "public"), { maxAge: "7d", redirect: false }));
+app.use("/public", (req, res) => res.sendStatus(404));
 
 app.use(
   session({
+    name: "fishing.sid",
     secret: process.env.SECRET_KEY,
+    store: sessions,
     resave: false,
-    saveUninitialized: true,
-    cookie: { secure: false }, // Change to true if HTTPS is used
+    saveUninitialized: false,
+    cookie: { httpOnly: true, sameSite: "lax", secure: "auto", maxAge: GUEST_LIFETIME_DAYS * DAY },
+  })
+);
+app.use(express.json({ limit: "10kb" }));
+
+const wrap = (handler) => (req, res, next) => handler(req, res, next).catch(next);
+
+// The user is read on every request, so a deleted account or a changed admin
+// flag takes effect right away.
+app.use(
+  wrap(async (req, res, next) => {
+    if (req.session.userId) {
+      [req.user] = await query("SELECT * FROM users WHERE id = ?", [req.session.userId]);
+    }
+    next();
   })
 );
 
-connection.connect((err) => {
-  if (err) {
-    console.error("Error connecting to MySQL: " + err.stack);
-    return;
+class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
   }
-  console.log("Connected to MySQL as id " + connection.threadId);
-});
+}
 
-//Define admin user
+function requireUser(req, res, next) {
+  next(req.user ? undefined : new ApiError(401, "Please log in first"));
+}
 
-// Routes
+function requireAdmin(req, res, next) {
+  if (!req.user) return next(new ApiError(401, "Please log in first"));
+  next(req.user.admin ? undefined : new ApiError(403, "Admins only"));
+}
 
-app.get("/", (req, res) => {
-  res.redirect("/home");
-});
+const limit = (max, windowMs) =>
+  rateLimit({
+    windowMs,
+    limit: max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many attempts, try again later" },
+  });
 
-app.get("/home", (req, res) => {
-  res.sendFile(path.join(__dirname, "src", "index.html"));
-});
-app.get("/register", (req, res) => {
-  res.sendFile(path.join(__dirname, "src", "register.html"));
-});
+// Pages
 
-app.get("/login", (req, res) => {
-  res.sendFile(path.join(__dirname, "src", "login.html"));
-});
+app.get("/", (req, res) => res.redirect("/home"));
+app.get("/profile", (req, res) => res.redirect("/mainpage"));
+app.get("/home", (req, res) => sendPage(req, res, "home"));
+app.get("/docs", (req, res) => sendPage(req, res, "loot"));
 
-app.get("/docs", (req, res) => {
-  res.sendFile(path.join(__dirname, "src", "docs.html"));
-});
-app.get("/profile", (req, res) => {
-  if (!req.session || !req.session.userId) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    //res.status(401).send("Přístup zamítnut. Prosím přihlašte se.");
-    return;
-  }
-  res.sendFile(path.join(__dirname, "src", "profile.html"));
+for (const name of ["login", "register"]) {
+  app.get(`/${name}`, (req, res) => {
+    if (req.user && !req.user.is_guest) return res.redirect("/mainpage");
+    sendPage(req, res, name);
+  });
+}
+
+app.get("/mainpage", (req, res) => {
+  if (!req.user) return res.redirect("/login");
+  sendPage(req, res, "game");
 });
 
 app.get("/dashboard", (req, res) => {
-  if (!req.session || !req.session.admin) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    return;
-  }
-  //Admin only
-  res.sendFile(path.join(__dirname, "src", "dashboard.html"));
+  if (!req.user || !req.user.admin) return sendPage(req, res, "denied", req.user ? 403 : 401);
+  sendPage(req, res, "dashboard");
 });
 
-app.get("/mainpage", (req, res) => {
-  //use/get?
-  if (!req.session || !req.session.userId) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    //res.status(401).send("Přístup zamítnut. Prosím přihlašte se.");
-    return;
-  }
-  res.sendFile(path.join(__dirname, "src", "mainpage.html"));
-});
+// Accounts
 
-//API authentication
-
-app.post("/api/login", (req, res) => {
-  const email = req.body.email;
-  const password = req.body.password;
-
-  TryLogin(email, password, req, res);
-});
-
-app.get("/api/logout", (req, res) => {
-  req.session.destroy((err) => {
-    if (err) {
-      return res.status(500).send("Chyba při odstraňování session");
-    }
-    res.redirect("/home");
-  });
-});
-
-app.post("/api/register", (req, res) => {
-  const username = req.body.username;
-  const email = req.body.email;
-  const password = req.body.password;
-  const password2 = req.body.password2;
-
-  if (!username || !email || !password || !password2) {
-    res.status(400).send("Empty fields detected"); //400 Bad Request
-    return;
-  }
-
-  if (password !== password2) {
-    res.status(400).send("Passwords do not match"); //400 Bad Request
-    return;
-  }
-
-  TryMakeUser(username, email, password, res);
-});
-
-app.delete("/api/delete", (req, res) => {
-  if (!req.session || !req.session.userId || req.session.username === "guest") {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    return;
-  }
-  DeleteUser(req, res);
-});
-
-//API endpoints
-
-//Admin only
-app.get("/api/users", (req, res) => {
-  if (!req.session || !req.session.username || !req.session.admin) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    return;
-  }
-
-  const selectQuery =
-    "SELECT id, username, email, creation_date, last_update_time, admin FROM users";
-
-  connection.query(selectQuery, (error, results, fields) => {
-    if (error) {
-      res
-        .status(500)
-        .send("Error retrieving user data from database: " + error.message);
-      return;
-    }
-    res.json(results);
-  });
-});
-
-//Admin only
-app.get("/api/inventory/:userId", (req, res) => {
-  if (!req.session || !req.session.username || !req.session.admin) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    return;
-  }
-  const userId = req.params.userId;
-  const query = `
-    SELECT items.id, items.name, items.category, userItems.quantity 
-    FROM userItems
-    JOIN items ON userItems.item_id = items.id
-    WHERE userItems.user_id = ?
-  `;
-
-  connection.query(query, [userId], (err, results) => {
-    if (err) {
-      console.error(err);
-      res.status(500).json({ error: "Database query failed" });
-      return;
-    }
-    res.json(results);
-  });
-});
-
-app.get("/api/user", (req, res) => {
-  if (!req.session || !req.session.username) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    return;
-  }
-
-  const selectQuery =
-    "SELECT id, username, email, creation_date, last_update_time, admin FROM users WHERE id = ?";
-
-  connection.query(
-    selectQuery,
-    [req.session.userId],
-    (error, results, fields) => {
-      if (error) {
-        res
-          .status(500)
-          .send("Error retrieving user data from database: " + error.message);
-        return;
-      }
-      res.json(results);
-    }
-  );
-});
-
-app.get("/api/user-check", (req, res) => {
-  if (!req.session || !req.session.username) {
-    res.json({ logged: "false" });
-    return;
-  }
-  res.json({ logged: "true" });
-});
-
-app.get("/api/inventory", (req, res) => {
-  if (!req.session || !req.session.username) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    return;
-  }
-  const selectQuery = "SELECT * FROM userItems WHERE user_id = ?";
-  connection.query(
-    selectQuery,
-    [req.session.userId],
-    (error, results, fields) => {
-      if (error) {
-        res
-          .status(500)
-          .send(
-            "Error retrieving inventory data from database: " + error.message
-          );
-        return;
-      }
-      res.json(results);
-    }
-  );
-});
-
-app.get("/api/user-items", (req, res) => {
-  const query = `
-    SELECT u.username, SUM(ui.quantity) as totalItems
-    FROM users u
-    JOIN userItems ui ON u.id = ui.user_id
-    GROUP BY u.id
-    ORDER BY ui.item_id;
-  `;
-  connection.query(query, (error, results) => {
-    if (error) throw error;
-    if (results.length === 0) {
-    }
-    res.json(results);
-  });
-});
-
-app.get("/api/items", (req, res) => {
-  const selectQuery = "SELECT * FROM items";
-  connection.query(selectQuery, (error, results, fields) => {
-    if (error) {
-      res
-        .status(500)
-        .send("Error retrieving item data from database: " + error.message);
-      return;
-    }
-    res.json(results);
-  });
-});
-
-// Random time between 5 to 30 seconds
-//return Math.floor(Math.random() * (30000 - 5000 + 1)) + 5000;
-
-// Random time between 5 to 15 seconds
-//return Math.floor(Math.random() * (15000 - 5000 + 1)) + 5000;
-
-app.post("/api/update-settings", (req, res) => {
-  if (!req.session || !req.session.admin) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    return;
-  }
-
-  const minTime = req.body.minTime;
-  const maxTime = req.body.maxTime;
-
-  if (!minTime || !maxTime) {
-    res.status(400).json({ message: "Invalid request" });
-    return;
-  }
-
-  if (minTime >= maxTime) {
-    res.status(400).json({ message: "Min time must be lower than max time" });
-    return;
-  }
-
-  const updateQuery = "UPDATE timeSettings SET min_time = ?, max_time = ?";
-  connection.query(updateQuery, [minTime, maxTime], (error) => {
-    if (error) {
-      res.status(500).json({ message: "Internal server error" });
-      return;
-    }
-    res.json({ message: "Settings updated successfully" });
-  });
-});
-
-app.get("/api/settings", (req, res) => {
-  if (!req.session || !req.session.admin) {
-    res.status(401).json({ message: "Unauthorized" });
-    return;
-  }
-
-  const selectQuery = "SELECT min_time, max_time FROM timeSettings";
-  connection.query(selectQuery, (error, results, fields) => {
-    if (error) {
-      res.status(500).json({ message: "Internal server error" });
-      return;
-    }
-    if (results.length === 0) {
-      const insertQuery =
-        "INSERT INTO timeSettings (min_time, max_time) VALUES (?, ?)";
-      connection.query(insertQuery, [3, 5], (error) => {
-        if (error) {
-          res.status(500).json({ message: "Internal server error" });
-          return;
-        }
-        res.json({ min_time: 3, max_time: 5 });
-      });
-    } else {
-      res.json(results[0]);
-    }
-  });
-});
-
-function getRandomTime() {
+function logIn(req, userId) {
   return new Promise((resolve, reject) => {
-    // Retrieve times from database table settings
-    const selectQuery = "SELECT min_time, max_time FROM timeSettings";
-    connection.query(selectQuery, (error, results, fields) => {
-      if (error) {
-        console.error("Failed to retrieve times from database");
-        reject(error);
-        return;
-      }
-
-      const minTime = results[0].min_time;
-      const maxTime = results[0].max_time;
-
-      // Generate random time between minTime and maxTime
-      const randomTime =
-        Math.floor(Math.random() * (maxTime * 1000 - minTime * 1000 + 1)) +
-        minTime * 1000;
-      resolve(randomTime);
+    req.session.regenerate((error) => {
+      if (error) return reject(error);
+      req.session.userId = userId;
+      req.session.save((saveError) => (saveError ? reject(saveError) : resolve()));
     });
   });
 }
 
-const apiLimiter = (req, res, next) => {
-  if (!req.session.randomTime || !req.session.startTime) {
-    return res.status(400).json({
-      message: "You must start fishing first.",
-    });
-  }
-
-  const windowMs = req.session.randomTime;
-  const startTime = req.session.startTime;
-  const currentTime = Date.now();
-
-  if (currentTime - startTime < windowMs) {
-    return res.status(429).json({
-      message:
-        "You have cast your line too quickly! Please wait a moment before fishing again.",
-    });
-  }
-
-  next();
-};
-
-// Apply rate limiter to /api/catch endpoint
-app.use("/api/catch", apiLimiter);
-
-app.get("/api/catch", (req, res) => {
-  if (!req.session || !req.session.username) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    return;
-  }
-
-  let catchAttempts = req.session.catchAttempts || 0;
-
-  if (catchAttempts % 15 === 0) {
-    //TODO pridat capchu
-  }
-
-  catchAttempts++;
-  req.session.catchAttempts = catchAttempts;
-
-  const selectQuery = "SELECT * FROM items";
-  connection.query(selectQuery, (error, results, fields) => {
-    if (error) {
-      res
-        .status(500)
-        .send("Error retrieving fish data from database: " + error.message);
-      return;
-    }
-
-    const selectedItem = selectItemByDropRate(results);
-
-    if (!selectedItem) {
-      res
-        .status(500)
-        .send("Error selecting item based on drop rate: No item selected");
-      return;
-    }
-
-    // Get user id from session (assuming you store it in session)
-    const userId = req.session.userId;
-
-    // Insert or update the selected item in the userItems table
-    insertOrUpdateUserItem(userId, selectedItem.id, 1, (err) => {
-      if (err) {
-        res
-          .status(500)
-          .send(
-            "Error inserting or updating item in userItems table: " +
-              err.message
-          );
-        return;
-      }
-
-      // Reset the session values to enforce the need to call /api/start-fishing again
-      delete req.session.randomTime;
-      delete req.session.startTime;
-
-      res.json(selectedItem);
-    });
-  });
-});
-
-app.get("/api/start-fishing", async (req, res) => {
-  if (!req.session || !req.session.username) {
-    res.sendFile(path.join(__dirname, "src", "401page.html"));
-    return;
-  }
-  if (req.session.randomTime) {
-    return res.status(400).json({
-      message:
-        "You are already fishing. Please wait until you catch something.",
-    });
-  }
-  const randomTime = await getRandomTime();
-  console.log("Random time:", randomTime);
-  req.session.randomTime = randomTime;
-  req.session.startTime = Date.now();
-  res.json({ randomTime });
-});
-
-function insertOrUpdateUserItem(userId, itemId, quantity, callback) {
-  const checkQuery =
-    "SELECT * FROM userItems WHERE user_id = ? AND item_id = ?";
-  connection.query(checkQuery, [userId, itemId], (err, results) => {
-    if (err) {
-      return callback(err);
-    }
-    if (results.length > 0) {
-      // Item exists, update the quantity
-      const updateQuery =
-        "UPDATE userItems SET quantity = quantity + ? WHERE user_id = ? AND item_id = ?";
-      connection.query(updateQuery, [quantity, userId, itemId], callback);
-    } else {
-      // Item does not exist, insert a new row
-      const insertQuery =
-        "INSERT INTO userItems (user_id, item_id, quantity) VALUES (?, ?, ?)";
-      connection.query(insertQuery, [userId, itemId, quantity], callback);
-    }
-  });
-}
-
-function selectItemByDropRate(items) {
-  const totalDropRate = items.reduce((acc, item) => {
-    const chance = parseFloat(item.unenchanted_chance);
-    if (isNaN(chance)) {
-      console.error("Invalid drop rate for item:", item);
-      return acc;
-    }
-    return acc + chance;
-  }, 0);
-
-  if (totalDropRate === 0) {
-    console.error("Total drop rate is zero, no items to select.");
-    return null;
-  }
-
-  let random = Math.random() * totalDropRate;
-
-  for (const item of items) {
-    const chance = parseFloat(item.unenchanted_chance);
-    if (isNaN(chance)) {
-      continue; // Skip items with invalid drop rates
-    }
-    if (random < chance) {
-      return item;
-    }
-    random -= chance;
-  }
-
-  console.error("Failed to select item after iterating all items.");
-  return null; // In case something goes wrong
-}
-
-//Auth Functions
-
-function TryLogin(email, password, req, res) {
-  const selectQuery = "SELECT * FROM users WHERE email = ? || username = ?";
-  connection.query(selectQuery, [email, email], (error, results, fields) => {
-    if (error) {
-      res.status(500).send("Chyba databáze při přihlášení: " + error.message);
-      return;
-    }
-    if (results.length === 0) {
-      res.status(402).send("User not found");
-      return;
-    }
-    const user = results[0];
-    bcrypt.compare(password, user.password_hash, (err, isMatch) => {
-      if (err) {
-        "Error password: " + err.message;
-        return;
-      }
-      if (!isMatch) {
-        res.status(401).send("Wrong password");
-        return;
-      }
-      // Set user session details
-      req.session.userId = user.id;
-      req.session.username = user.username;
-      req.session.admin = user.admin === 1;
-      res.status(200).send("User logged in successfully");
+function logOut(req, res) {
+  return new Promise((resolve, reject) => {
+    req.session.destroy((error) => {
+      if (error) return reject(error);
+      res.clearCookie("fishing.sid");
+      resolve();
     });
   });
 }
 
-function TryMakeUser(username, email, password, res) {
-  connection.query(
-    "SELECT * FROM users WHERE username = ? OR email = ?",
-    [username, email],
-    (error, results, fields) => {
-      if (error) {
-        res.status(500).send("Chyba databáze: " + error.message);
-        return;
-      }
-      if (results.length > 0) {
-        const existingUser = results[0];
-        if (
-          existingUser.username === username &&
-          existingUser.email === email
-        ) {
-          res.status(409).json({ error: "Username and email already exist" });
-        } else if (existingUser.username === username) {
-          res.status(409).json({ error: "Username already exists" });
-        } else {
-          res.status(409).json({ error: "Email already exists" });
-        }
-        return;
-      } else {
-        CreateUser(username, email, password, res);
-      }
-    }
-  );
+function textField(body, name) {
+  const value = body && body[name];
+  return typeof value === "string" ? value : "";
 }
 
-function CreateUser(username, email, password, res) {
-  const saltRounds = 10;
-  bcrypt.hash(password, saltRounds, (err, hash) => {
-    if (err) {
-      res.status(500).send("Chyba při šifrování hesla: " + err.message);
-      console.log("Chyba při šifrování hesla: " + err.message);
-      return;
+app.post(
+  "/api/login",
+  limit(20, 15 * MINUTE),
+  wrap(async (req, res) => {
+    const login = textField(req.body, "login").trim();
+    const password = textField(req.body, "password");
+    if (!login || !password) throw new ApiError(400, "Fill in both fields");
+
+    const [user] = await query("SELECT * FROM users WHERE (email = ? OR username = ?) AND is_guest = 0", [
+      login,
+      login,
+    ]);
+    if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+      throw new ApiError(401, "Wrong username or password");
     }
-    const insertQuery =
-      "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)";
-    connection.query(
-      insertQuery,
-      [username, email, hash],
-      (error, results, fields) => {
-        if (error) {
-          res
-            .status(500)
-            .send("Chyba databáze při vytváření uživatele: " + error.message);
-          console.log(
-            "Chyba databáze při vytváření uživatele: " + error.message
-          );
-          return;
-        }
-        res.status(201).send("User created successfully");
-      }
+    await logIn(req, user.id);
+    res.json({ ok: true });
+  })
+);
+
+app.post(
+  "/api/guest",
+  limit(20, 60 * MINUTE),
+  wrap(async (req, res) => {
+    if (req.user) return res.json({ ok: true });
+    const id = crypto.randomBytes(5).toString("hex");
+    const { insertId } = await query(
+      "INSERT INTO users (username, email, password_hash, is_guest) VALUES (?, ?, '', 1)",
+      [`guest-${id}`, `${id}@guest.invalid`]
     );
-  });
-}
+    await logIn(req, insertId);
+    res.status(201).json({ ok: true });
+  })
+);
 
-function DeleteUser(req, res) {
-  console.log("Delete request received");
-  const userId = req.session.userId;
+app.post(
+  "/api/register",
+  limit(20, 60 * MINUTE),
+  wrap(async (req, res) => {
+    const username = textField(req.body, "username").trim();
+    const email = textField(req.body, "email").trim();
+    const password = textField(req.body, "password");
 
-  if (!userId) {
-    console.log("session ID invalid");
-    res.status(400).send("Invalid session ID");
-    return;
+    if (!/^[\p{L}\p{N}_.-]{3,20}$/u.test(username)) {
+      throw new ApiError(400, "Username needs 3 to 20 letters, numbers, dots, dashes or underscores");
+    }
+    if (/^guest/i.test(username)) throw new ApiError(400, "Usernames can't start with guest");
+    if (email.length > 60 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new ApiError(400, "Enter a valid email address");
+    }
+    // bcrypt ignores everything after 72 bytes
+    if (password.length < 8 || Buffer.byteLength(password) > 72) {
+      throw new ApiError(400, "Password needs 8 to 72 characters");
+    }
+    if (req.user && !req.user.is_guest) throw new ApiError(409, "You already have an account");
+
+    const [taken] = await query(
+      "SELECT username = ? AS sameName FROM users WHERE username = ? OR email = ? ORDER BY sameName DESC",
+      [username, username, email]
+    );
+    if (taken) throw new ApiError(409, taken.sameName ? "Username is taken" : "Email is already registered");
+
+    const hash = await bcrypt.hash(password, 10);
+    let userId;
+    try {
+      if (req.user) {
+        // A guest who signs up keeps everything they caught
+        userId = req.user.id;
+        await query(
+          "UPDATE users SET username = ?, email = ?, password_hash = ?, is_guest = 0 WHERE id = ? AND is_guest = 1",
+          [username, email, hash, userId]
+        );
+      } else {
+        ({ insertId: userId } = await query(
+          "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
+          [username, email, hash]
+        ));
+      }
+    } catch (error) {
+      if (error.code === "ER_DUP_ENTRY") throw new ApiError(409, "Username or email is taken");
+      throw error;
+    }
+    await logIn(req, userId);
+    res.status(201).json({ ok: true });
+  })
+);
+
+app.post(
+  "/api/logout",
+  wrap(async (req, res) => {
+    await logOut(req, res);
+    res.json({ ok: true });
+  })
+);
+
+app.delete(
+  "/api/account",
+  limit(20, 15 * MINUTE),
+  requireUser,
+  wrap(async (req, res) => {
+    if (!req.user.is_guest) {
+      const matches = await bcrypt.compare(textField(req.body, "password"), req.user.password_hash);
+      if (!matches) throw new ApiError(403, "Wrong password");
+    }
+    await transaction(async (run) => {
+      await run("DELETE FROM userItems WHERE user_id = ?", [req.user.id]);
+      await run("DELETE FROM users WHERE id = ?", [req.user.id]);
+    });
+    await logOut(req, res);
+    res.json({ ok: true });
+  })
+);
+
+// Game
+
+async function playerState(userId) {
+  const [user] = await query("SELECT * FROM users WHERE id = ?", [userId]);
+  if (!user) throw new ApiError(401, "Please log in first");
+  const items = await query("SELECT * FROM items ORDER BY id");
+  const owned = await query("SELECT item_id, quantity, caught FROM userItems WHERE user_id = ?", [userId]);
+  const ownedById = new Map(owned.map((row) => [row.item_id, row]));
+  const totalCaught = owned.reduce((sum, row) => sum + row.caught, 0);
+
+  let rank = null;
+  if (!user.is_guest && totalCaught) {
+    const [{ ahead }] = await query(
+      `SELECT COUNT(*) AS ahead FROM (
+         SELECT ui.user_id FROM userItems ui JOIN users u ON u.id = ui.user_id
+         WHERE u.is_guest = 0
+         GROUP BY ui.user_id
+         HAVING SUM(ui.caught) > ? OR (SUM(ui.caught) = ? AND ui.user_id < ?)
+       ) better`,
+      [totalCaught, totalCaught, userId]
+    );
+    rank = ahead + 1;
   }
 
-  // Delete all items from userItems table with user_id = userId
-  const deleteQueryItems = "DELETE FROM userItems WHERE user_id = ?";
-  connection.query(deleteQueryItems, [userId], (error, results, fields) => {
-    if (error) {
-      res
-        .status(500)
-        .send("Database error while deleting user items: " + error.message);
-      console.log("Database error while deleting user items: " + error.message);
-      return;
-    }
+  return {
+    username: user.username,
+    email: user.is_guest ? null : user.email,
+    isGuest: Boolean(user.is_guest),
+    coins: user.coins,
+    totalCaught,
+    rank,
+    cast: user.bite_at > Date.now() ? { waitMs: user.bite_at - Date.now() } : null,
+    biteWindowMs: game.BITE_WINDOW_MS,
+    items: game.withChances(items, user.luck_level).map((item) => {
+      const { quantity = 0, caught = 0 } = ownedById.get(item.id) || {};
+      return { ...item, quantity, caught };
+    }),
+    enchantments: Object.entries(game.ENCHANTMENTS).map(([key, { name, column, costs, effect }]) => ({
+      key,
+      name,
+      effect,
+      level: user[column],
+      maxLevel: costs.length,
+      cost: costs[user[column]] || null,
+    })),
+  };
+}
 
-    console.log("User items deleted successfully");
-  });
+app.get(
+  "/api/me",
+  requireUser,
+  wrap(async (req, res) => res.json(await playerState(req.user.id)))
+);
 
-  const deleteQuery = "DELETE FROM users WHERE id = ?";
+app.post(
+  "/api/cast",
+  requireUser,
+  wrap(async (req, res) => {
+    const now = Date.now();
+    if (req.user.bite_at > now) return res.json({ waitMs: req.user.bite_at - now });
 
-  connection.query(deleteQuery, [userId], (error, results, fields) => {
-    if (error) {
-      res
-        .status(500)
-        .send("Database error while deleting user: " + error.message);
-      console.log("Database error while deleting user: " + error.message);
-      return;
-    }
+    const [times] = await query("SELECT min_time AS min, max_time AS max FROM timeSettings LIMIT 1");
+    const waitMs = game.waitTime(times || game.DEFAULT_TIMES, req.user.lure_level);
+    await query("UPDATE users SET bite_at = ? WHERE id = ?", [now + waitMs, req.user.id]);
+    res.json({ waitMs });
+  })
+);
 
-    if (results.affectedRows === 0) {
-      res.status(404).send("User not found");
-      console.log("User not found id: " + userId);
-      return;
-    }
+app.post(
+  "/api/reel",
+  requireUser,
+  wrap(async (req, res) => {
+    const now = Date.now();
+    const biteAt = req.user.bite_at;
+    if (!biteAt) throw new ApiError(409, "Cast your line first");
 
-    resetAutoIncrement();
+    const result = await transaction(async (run) => {
+      // Only one request can use up a cast, so double clicks can't double the loot
+      const claim = await run("UPDATE users SET bite_at = NULL WHERE id = ? AND bite_at = ?", [
+        req.user.id,
+        biteAt,
+      ]);
+      if (!claim.affectedRows) throw new ApiError(409, "Cast your line first");
+      if (now < biteAt) return { result: "early" };
+      if (now > biteAt + game.BITE_WINDOW_MS + game.BITE_GRACE_MS) return { result: "late" };
 
-    req.session.destroy((err) => {
-      if (err) {
-        return res.status(500).send("Chyba při odstraňování session");
-      }
-      res.sendStatus(200);
+      const item = game.pickItem(await run("SELECT * FROM items"), req.user.luck_level);
+      if (!item) throw new Error("No item has a catch chance above zero");
+      await run(
+        `INSERT INTO userItems (user_id, item_id, quantity, caught) VALUES (?, ?, 1, 1)
+         ON DUPLICATE KEY UPDATE quantity = quantity + 1, caught = caught + 1`,
+        [req.user.id, item.id]
+      );
+      return { result: "caught", itemId: item.id };
     });
+    res.json({ ...result, state: await playerState(req.user.id) });
+  })
+);
 
-    console.log("User deleted successfully");
-  });
-}
-
-function resetAutoIncrement() {
-  const resetQuery = "ALTER TABLE users AUTO_INCREMENT = 1";
-  connection.query(resetQuery, (error, results, fields) => {
-    if (error) {
-      console.error("Error resetting auto increment: " + error.message);
-      return;
+// Sells one item type, or everything when no itemId is given
+app.post(
+  "/api/sell",
+  requireUser,
+  wrap(async (req, res) => {
+    const { itemId, quantity } = req.body;
+    const sellAll = itemId === undefined;
+    if (!sellAll && !(Number.isInteger(itemId) && Number.isInteger(quantity) && quantity > 0)) {
+      throw new ApiError(400, "Invalid item or quantity");
     }
-    console.log("Auto increment reset successfully");
+
+    const earned = await transaction(async (run) => {
+      const rows = await run(
+        `SELECT ui.user_item_id, ui.quantity, i.price FROM userItems ui JOIN items i ON i.id = ui.item_id
+         WHERE ui.user_id = ? AND ui.quantity > 0 ${sellAll ? "" : "AND ui.item_id = ?"} FOR UPDATE`,
+        [req.user.id, itemId]
+      );
+      if (!rows.length || (!sellAll && rows[0].quantity < quantity)) {
+        throw new ApiError(409, "You don't have that many");
+      }
+      let coins = 0;
+      for (const row of rows) {
+        const sold = sellAll ? row.quantity : quantity;
+        coins += sold * row.price;
+        await run("UPDATE userItems SET quantity = quantity - ? WHERE user_item_id = ?", [sold, row.user_item_id]);
+      }
+      await run("UPDATE users SET coins = coins + ? WHERE id = ?", [coins, req.user.id]);
+      return coins;
+    });
+    res.json({ earned, state: await playerState(req.user.id) });
+  })
+);
+
+app.post(
+  "/api/enchant",
+  requireUser,
+  wrap(async (req, res) => {
+    const key = textField(req.body, "key");
+    if (!Object.hasOwn(game.ENCHANTMENTS, key)) throw new ApiError(400, "Unknown enchantment");
+    const { column, costs } = game.ENCHANTMENTS[key];
+    const level = req.user[column];
+    const cost = costs[level];
+    if (!cost) throw new ApiError(409, "Already at the highest level");
+
+    const { affectedRows } = await query(
+      `UPDATE users SET coins = coins - ?, ${column} = ${column} + 1
+       WHERE id = ? AND ${column} = ? AND coins >= ?`,
+      [cost, req.user.id, level, cost]
+    );
+    if (!affectedRows) throw new ApiError(409, "Not enough coins");
+    res.json({ state: await playerState(req.user.id) });
+  })
+);
+
+app.get(
+  "/api/items",
+  wrap(async (req, res) => {
+    const luck = req.user ? req.user.luck_level : 0;
+    const items = await query("SELECT * FROM items ORDER BY id");
+    res.json({ luck, items: game.withChances(items, luck) });
+  })
+);
+
+app.get(
+  "/api/leaderboard",
+  wrap(async (req, res) => {
+    const players = await query(
+      `SELECT u.username, SUM(ui.caught) AS caught, COUNT(*) AS found
+       FROM users u JOIN userItems ui ON ui.user_id = u.id
+       WHERE u.is_guest = 0
+       GROUP BY u.id ORDER BY caught DESC, u.id LIMIT 10`
+    );
+    const [{ itemCount }] = await query("SELECT COUNT(*) AS itemCount FROM items");
+    res.json({ players, itemCount });
+  })
+);
+
+// Admin
+
+app.get(
+  "/api/admin/users",
+  requireAdmin,
+  wrap(async (req, res) => {
+    res.json(
+      await query(
+        `SELECT u.id, u.username, u.email, u.creation_date AS created, u.admin, u.is_guest AS guest, u.coins,
+                COALESCE(SUM(ui.caught), 0) AS caught
+         FROM users u LEFT JOIN userItems ui ON ui.user_id = u.id
+         GROUP BY u.id ORDER BY caught DESC, u.id`
+      )
+    );
+  })
+);
+
+app.get(
+  "/api/admin/users/:id/items",
+  requireAdmin,
+  wrap(async (req, res) => {
+    res.json(
+      await query(
+        `SELECT i.name, ui.quantity, ui.caught FROM userItems ui JOIN items i ON i.id = ui.item_id
+         WHERE ui.user_id = ? ORDER BY i.id`,
+        [req.params.id]
+      )
+    );
+  })
+);
+
+app.get(
+  "/api/admin/settings",
+  requireAdmin,
+  wrap(async (req, res) => {
+    const [times] = await query("SELECT min_time AS min, max_time AS max FROM timeSettings LIMIT 1");
+    res.json(times);
+  })
+);
+
+app.put(
+  "/api/admin/settings",
+  requireAdmin,
+  wrap(async (req, res) => {
+    const { min, max } = req.body;
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min < 0.5 || max > 60 || min > max) {
+      throw new ApiError(400, "Use times from 0.5 to 60 seconds, with the shortest first");
+    }
+    await query("UPDATE timeSettings SET min_time = ?, max_time = ?", [min, max]);
+    res.json({ min, max });
+  })
+);
+
+// Errors
+
+app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
+app.use((req, res) => sendPage(req, res, "notfound", 404));
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = error.status || 500;
+  if (status >= 500) console.error(error);
+  const message = error instanceof ApiError ? error.message : status < 500 ? "Invalid request" : "Something went wrong";
+  if (req.path.startsWith("/api/")) return res.status(status).json({ error: message });
+  res.status(status).type("text").send(message);
+});
+
+async function cleanUp() {
+  await sessions.prune();
+  const old = `SELECT id FROM users WHERE is_guest = 1
+    AND last_update_time < NOW() - INTERVAL ${GUEST_LIFETIME_DAYS} DAY`;
+  await transaction(async (run) => {
+    const ids = (await run(`${old} FOR UPDATE`)).map((row) => row.id);
+    if (!ids.length) return;
+    await run("DELETE FROM userItems WHERE user_id IN (?)", [ids]);
+    await run("DELETE FROM users WHERE id IN (?)", [ids]);
   });
 }
 
-resetAutoIncrement();
+async function start() {
+  await waitForDatabase();
+  await migrate();
+  const runCleanUp = () => cleanUp().catch((error) => console.error("Clean-up failed:", error));
+  runCleanUp();
+  setInterval(runCleanUp, 60 * MINUTE);
 
-// Start server
-app.listen(port, () => {
-  console.log(`Server is running on http://localhost:${port}`);
+  const server = app.listen(PORT, () => console.log(`Listening on http://localhost:${PORT}`));
+  process.on("SIGTERM", () => server.close(() => pool.end(() => process.exit(0))));
+}
+
+start().catch((error) => {
+  console.error("Could not start:", error);
+  process.exit(1);
 });
