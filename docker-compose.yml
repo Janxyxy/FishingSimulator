@@ -1,29 +1,35 @@
-# Local development. The app creates its tables on the first start.
 services:
-  app:
+  express:
     build: .
-    env_file: .env
-    environment:
-      DATABASE_HOST: db
     ports:
       - "127.0.0.1:3000:3000"
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
+    volumes:
+      - .:/app
+    env_file:
+      - .env
+    depends_on:	
+      - db
+    restart: always  # Auto-restart Express service
   db:
-    image: mariadb:11
-    environment:
-      MARIADB_DATABASE: ${DATABASE}
-      MARIADB_USER: ${DATABASE_USER}
-      MARIADB_PASSWORD: ${DATABASE_PASSWORD}
-      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    image: mariadb
+    restart: always
     volumes:
       - ./db:/var/lib/mysql
     ports:
       - "127.0.0.1:3306:3306"
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 5s
-      retries: 20
-    restart: unless-stopped
+    env_file:
+      - .env
+
+  adminer:
+    image: adminer
+    restart: always
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:8080:8080"
+
+
+# todo: 
+# nainstalovat docker
+# pustit nejakout test sluzbu
+# nastavit nginx reverse proxy

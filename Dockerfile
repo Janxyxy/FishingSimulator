@@ -1,15 +1,14 @@
 FROM node:24.22.1-bookworm-slim
 
 WORKDIR /app
-ENV NODE_ENV=production
 
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+COPY package*.json /app
 
-COPY server.js ./
-COPY lib ./lib
-COPY views ./views
-COPY public ./public
+RUN npm install && npm cache clean --force
 
-USER node
+COPY . /app
+
+# Build CSS with tailwind, then drop dev dependencies
+RUN npm run css && npm prune --omit=dev
+
 CMD ["node", "server.js"]

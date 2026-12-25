@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fishing Simulator</title>
+  <!--Tailwind CSS-->
+  <link href="/output.css" rel="stylesheet" />
+  <!--Muj font awesome-->
+  <script src="https://kit.fontawesome.com/c4ffb2ea08.js" crossorigin="anonymous"></script>
+
+  <!-- Primary Meta Tags -->
+  <link rel="icon" type="image/x-icon" href="/public/images/fishingicon_2nbg_mini.png">
+  <meta name="title" content="Fishing Simulator" />
+  <meta name="description"
+    content="Compete on leaderboards, collect valuable loot, and discover new items and fish for your inventory." />
+
+  <!-- Open Graph / Facebook -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://fishing.honza.space/home" />
+  <meta property="og:title" content="Fishing Simulator" />
+  <meta property="og:description"
+    content="Compete on leaderboards, collect valuable loot, and discover new items and fish for your inventory." />
+  <meta property="og:image" content="https://fishing.honza.space/public/images/welcome_banner2.png" />
+
+  <!-- Twitter -->
+  <meta property="twitter:card" content="summary_large_image" />
+  <meta property="twitter:url" content="https://fishing.honza.space/home" />
+  <meta property="twitter:title" content="Fishing Simulator" />
+  <meta property="twitter:description"
+    content="Compete on leaderboards, collect valuable loot, and discover new items and fish for your inventory." />
+  <meta property="twitter:image" content="https://fishing.honza.space/public/images/welcome_banner2.png" />
+
+  <!-- Meta Tags Generated with https://metatags.io -->
+
+</head>
+
+
+<body
+  class="bg-fixed bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-gray-700 via-gray-900 to-black text-white">
+  <header class="bg-gray-800 p-4 shadow-lg">
+    <div class="container mx-auto flex flex-wrap items-center justify-between m-2">
+      <blockquote class="text-2xl font-semibold text-white mb-2 sm:mb-0">
+        <span
+          class="before:block before:absolute before:-inset-1 before:-skew-y-2 before:bg-gradient-to-r from-purple-900 to-blue-500 relative inline-block">
+          <span class="relative text-white">Home</span>
+        </span>
+        <i class="fa-solid fa-house ml-2"></i>
+      </blockquote>
+      <nav class="w-full sm:w-auto">
+        <ul class="flex flex-col sm:flex-row sm:space-x-12 mt-1 mr-10">
+          <li class="mb-2 sm:mb-0" id="registerlink">
+            <a href="/register" class="hover:text-blue-500">Sign up <i class="fa-solid  fa-user-plus ml-1"></i></a>
+          </li>
+          <li class="mb-2 sm:mb-0" id="loginlink">
+            <a href="/login" class="hover:text-blue-500">Login <i class="fa-solid fa-right-to-bracket ml-1"></i></a>
+          </li>
+          <li class="mb-2 sm:mb-0" id="logoutlink">
+            <a href="/api/logout" class="hover:text-blue-500">Logout <i
+                class="fa-solid fa-right-to-bracket ml-1"></i></a>
+          </li>
+          <li class="mb-2 sm:mb-0 hidden" id="homelink">
+            <a href="/mainpage" class="hover:text-blue-500">Game <i class="fa-solid fa-fish-fins ml-1"></i></a>
+          </li>
+          <li class="mb-2 sm:mb-0">
+            <a href="/docs" class="hover:text-blue-500">Docs <i class="fa-solid fa-book ml-1"></i></a>
+          </li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+  <!--Main content-->
+  <div class="px-6 py-6 lg:px-8">
+    <div class="max-w">
+      <div class="flex flex-wrap -mx-2">
+
+        <div class="p-2 w-full sm:w-1/2">
+          <div class="p-3 rounded-lg border shadow-md sm:p-8 bg-gray-800 border-gray-700">
+            <div class="flex justify-between items-center mb-4">
+              <h3 class="text-xl font-bold leading-none text-white">Welcome to Fishing Simulator!
+              </h3>
+              <i class="fa-solid fa-plane-departure"></i>
+            </div>
+            <div class="flow-root">
+              <img src="public/images/welcome_banner2.png" alt="fishing" class="w-full h-auto object-cover rounded-lg">
+            </div>
+            <div>
+
+              <div class="flex justify-end mb-2">
+                <button id="startFishingButton"
+                  class="text-center px-4 py-2 bg-blue-500 text-gray-800 rounded-md border border-gray-600 transform  w-full transition duration-300 ease-in-out hover:scale-105 mt-4 font-bold">
+                  Lets go fishing! <i class="fa-solid fa-fish-fins ml-1"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-2 w-full sm:w-1/2">
+          <div class="p-3 rounded-lg border shadow-md sm:p-8 bg-gray-800 border-gray-700">
+            <div class="flex justify-between items-center mb-4">
+              <h3 class="text-xl font-bold leading-none text-white">About</h3>
+              <i class="fa-solid fa-info"></i>
+            </div>
+            <div class="flow-root">
+              <p class="text-white">Fishing Simulator is a project where you can compete on leaderboards, collect
+                valuable
+                loot, and discover new items and fish for your inventory. </p>
+              <p class="text-red-500 mt-4">NOT AN OFFICIAL MINECRAFT [PRODUCT/SERVICE/EVENT/etc.]. NOT APPROVED BY OR
+                ASSOCIATED WITH MOJANG OR MICROSOFT!</p>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-lg border shadow-md sm:p-8 bg-gray-800 border-gray-700 mt-4">
+            <div class="p-2 flex justify-between items-center mb-4">
+              <h3 class="text-xl font-bold leading-none  text-white">Leaderboard</h3>
+              <i class="fa-solid fa-ranking-star"></i>
+              </h3>
+            </div>
+            <div class="flow-root">
+              <ul role="list" class="divide-y divide-gray-200" id="leaderboard">
+                <!-- List items will be appended here by JavaScript -->
+              </ul>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+    <script>
+
+      function redirectToGame() {
+        fetch('/api/user-check')
+          .then(response => response.json())
+          .then(data => {
+            if (data.logged === "true") {
+              window.location.href = '/mainpage';
+            } else {
+              window.location.href = '/login';
+            }
+          })
+          .catch(error => console.error('Error fetching user check:', error));
+      }
+
+      document.getElementById('startFishingButton').addEventListener('click', redirectToGame);
+
+      document.addEventListener('DOMContentLoaded', () => {
+        fetch('/api/user-items')
+          .then(response => response.json())
+          .then(data => {
+            const leaderboard = document.getElementById('leaderboard');
+            const sortedData = data.sort((a, b) => b.totalItems - a.totalItems).slice(0, 10); // Only keep the top 10
+
+            sortedData.forEach((user, index) => {
+              const listItem = document.createElement('li');
+              listItem.className = 'py-3 sm:py-4';
+
+              const contentDiv = document.createElement('div');
+              contentDiv.className = 'flex items-center space-x-4';
+
+              const rankDiv = document.createElement('div');
+              rankDiv.className = 'text-xl font-bold text-white ';
+              rankDiv.textContent = `#${index + 1} `;
+
+              const userDiv = document.createElement('div');
+              userDiv.className = 'flex-1 min-w-0';
+
+
+
+              if (user.username.toLowerCase() === 'guest') {
+                const guestDiv = document.createElement('div');
+                guestDiv.className = 'flex items-center space-x-2';
+                const username = document.createElement('p');
+                username.className = 'text-sm font-medium  truncate text-white';
+                username.textContent = user.username;
+
+                const button = document.createElement('button');
+                button.textContent = 'Play as guest';
+                button.className = 'bg-purple-500 text-gray-800 rounded-md text-center px-4 transform w-full transition duration-300 ease-in-out hover:scale-105 font-bold w-auto h-auto';
+                button.addEventListener('click', () => {
+                  loginAsGuest();
+                });
+
+                guestDiv.appendChild(username);
+                guestDiv.appendChild(button);
+
+                userDiv.appendChild(guestDiv);
+              } else {
+                const username = document.createElement('p');
+                username.className = 'text-sm font-medium  truncate text-white';
+                username.textContent = user.username;
+                userDiv.appendChild(username);
+              }
+
+              const itemsDiv = document.createElement('div');
+              itemsDiv.className = 'inline-flex items-center text-base font-semibold text-white';
+              itemsDiv.textContent = `${user.totalItems} items`;
+
+              contentDiv.appendChild(rankDiv);
+              contentDiv.appendChild(userDiv);
+              contentDiv.appendChild(itemsDiv);
+
+              listItem.appendChild(contentDiv);
+              leaderboard.appendChild(listItem);
+            });
+          })
+          .catch(error => console.error('Error fetching user items:', error));
+        fetch('/api/user-check')
+          .then(response => response.json())
+          .then(data => {
+            if (data.logged === "true") {
+              document.getElementById('homelink').classList.remove('hidden');
+              document.getElementById('registerlink').classList.add('hidden');
+              document.getElementById('loginlink').classList.add('hidden');
+              document.getElementById('logoutlink').classList.remove('hidden');
+            } else {
+              document.getElementById('homelink').classList.add('hidden');
+              document.getElementById('registerlink').classList.remove('hidden');
+              document.getElementById('loginlink').classList.remove('hidden');
+              document.getElementById('logoutlink').classList.add('hidden');
+            }
+          })
+          .catch(error => console.error('Error fetching user check:', error));
+      });
+
+      function loginAsGuest() {
+        fetch("/api/login", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ email: "guest", password: "guest" }),
+        }).then((response) => {
+          if (response.ok) {
+            window.location.href = "./mainpage";
+          }
+        });
+      }
+    </script>
+</body>
+
+</html>

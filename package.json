@@ -1,20 +1,30 @@
 {
   "name": "fishingsimulator",
-  "version": "2.0.0",
-  "private": true,
-  "main": "server.js",
+  "version": "1.0.0",
+  "description": "",
+  "main": "app.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
-    "test": "node --test"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "tailwindcss -i ./public/input.css -o ./public/output.css --watch",
+    "start": "nodemon server.js",
+    "css": "tailwindcss -i ./public/input.css -o ./public/output.css"
   },
+  "keywords": [],
+  "author": "",
   "license": "ISC",
   "dependencies": {
     "bcryptjs": "^2.4.3",
+    "body-parser": "^1.20.2",
+    "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
     "express-rate-limit": "^7.3.0",
     "express-session": "^1.18.0",
-    "mysql": "^2.18.1"
+    "mysql": "^2.18.1",
+    "tailwind-scrollbar-hide": "^1.1.7"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.3",
+    "nodemon": "^3.1.0"
   }
 }
